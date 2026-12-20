@@ -1,4 +1,47 @@
-window.questions = [
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>驾考科目一 · 智能刷题</title>
+<style>
+  body { font-family: -apple-system, sans-serif; background: #f5f7fa; margin: 0; padding: 14px; color: #333; }
+  .card { background: white; border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.06); }
+  h1 { font-size: 20px; margin: 0 0 10px 0; }
+  .stats { display: flex; justify-content: space-between; font-size: 13px; color: #666; margin-bottom: 12px; flex-wrap: wrap; gap: 6px; }
+  .question { font-size: 16px; font-weight: 600; line-height: 1.5; margin-bottom: 12px; }
+  .options { display: flex; flex-direction: column; gap: 8px; }
+  .opt-btn { background: #f4f6f8; color: #333; text-align: left; padding: 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 15px; cursor: pointer; }
+  .opt-btn.correct { background: #d7f5dd; border-color: #2da44e; color: #1c6b30; }
+  .opt-btn.wrong { background: #ffd6d6; border-color: #d33; color: #a00; }
+  .opt-btn:disabled { opacity: 0.85; cursor: default; }
+  .hint { margin-top: 10px; font-size: 14px; font-weight: 500; min-height: 22px; }
+  .next-btn { margin-top: 12px; width: 100%; background: #2da44e; color: #fff; border: none; padding: 12px; border-radius: 8px; font-size: 15px; cursor: pointer; }
+  .reset-btn { margin-top: 10px; width: 100%; background: #f0f0f0; color: #d33; border: none; padding: 10px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+  .tip { font-size: 12px; color: #888; margin-top: 10px; line-height: 1.4; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h1>🚗 科目一智能刷题</h1>
+  <div class="stats" id="stats"></div>
+  <div class="question" id="questionText">加载中...</div>
+  <div class="options" id="optionsBox"></div>
+  <div class="hint" id="answerHint"></div>
+  <button class="next-btn" id="nextBtn" style="display:none" onclick="nextQuestion()">下一题</button>
+</div>
+
+<div class="card">
+  <div class="tip">
+    规则：做错一次，该题权重增加，下次更容易被抽到；做对后权重降低。<br>
+    进度会自动保存在本机浏览器中。
+  </div>
+  <button class="reset-btn" onclick="resetProgress()">清空做题记录</button>
+</div>
+
+<script>
+const questions = [
   { q: "机动车驾驶人在实习期内驾驶机动车上高速公路行驶，应当由持相应或者更高准驾车型驾驶证多少年以上的驾驶人陪同？", options: ["1年", "2年", "3年", "5年"], answer: 2 },
   { q: "饮酒后驾驶机动车的一次记几分？", options: ["6分", "9分", "12分", "3分"], answer: 2 },
   { q: "在高速公路上行驶，车速超过每小时100公里时，应当与同车道前车保持多少米以上的距离？", options: ["50米", "100米", "200米", "30米"], answer: 1 },
@@ -97,3 +140,99 @@ window.questions = [
   { q: "机动车驾驶人在实习期内驾驶机动车上高速公路行驶，应当由持相应或者更高准驾车型驾驶证多少年以上的驾驶人陪同？", options: ["1年", "2年", "3年", "5年"], answer: 2 },
   { q: "机动车驾驶人在实习期内不得驾驶公共汽车、营运客车或者执行任务的警车、消防车、救护车、工程救险车以及载有爆炸物品、易燃易爆化学物品、剧毒或者放射性等危险物品的机动车，这属于什么规定？", options: ["建议", "强制规定", "自愿行为", "临时规定"], answer: 1 }
 ];
+
+let state = JSON.parse(localStorage.getItem('quizState_v1') || '{}');
+
+function initState() {
+  questions.forEach((_, i) => {
+    if (!state[i]) state[i] = { weight: 1, wrong: 0, right: 0 };
+  });
+  localStorage.setItem('quizState_v1', JSON.stringify(state));
+}
+
+let currentIndex = null;
+let answered = false;
+
+function pickQuestion() {
+  const weights = questions.map((_, i) => state[i].weight);
+  const total = weights.reduce((a, b) => a + b, 0);
+  let r = Math.random() * total;
+  for (let i = 0; i < weights.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return i;
+  }
+  return 0;
+}
+
+function renderStats() {
+  const totalWrong = Object.values(state).reduce((s, v) => s + v.wrong, 0);
+  const totalRight = Object.values(state).reduce((s, v) => s + v.right, 0);
+  document.getElementById('stats').innerHTML =
+    `<span>题库：${questions.length} 题</span>
+     <span>✅ 做对：${totalRight}</span>
+     <span>❌ 做错：${totalWrong}</span>`;
+}
+
+function renderQuestion() {
+  answered = false;
+  document.getElementById('nextBtn').style.display = 'none';
+  document.getElementById('answerHint').innerText = '';
+
+  currentIndex = pickQuestion();
+  const q = questions[currentIndex];
+
+  document.getElementById('questionText').innerText = q.q;
+  const box = document.getElementById('optionsBox');
+  box.innerHTML = q.options.map((opt, i) =>
+    `<button class="opt-btn" onclick="answerQuestion(${i})">${String.fromCharCode(65+i)}. ${opt}</button>`
+  ).join('');
+
+  renderStats();
+}
+
+function answerQuestion(selected) {
+  if (answered) return;
+  answered = true;
+
+  const q = questions[currentIndex];
+  const btns = document.querySelectorAll('.opt-btn');
+  btns.forEach(b => b.disabled = true);
+
+  if (selected === q.answer) {
+    btns[selected].classList.add('correct');
+    state[currentIndex].right++;
+    state[currentIndex].weight = Math.max(1, +(state[currentIndex].weight - 0.5).toFixed(1));
+    document.getElementById('answerHint').innerText = '✅ 回答正确！';
+    document.getElementById('answerHint').style.color = '#2da44e';
+  } else {
+    btns[selected].classList.add('wrong');
+    btns[q.answer].classList.add('correct');
+    state[currentIndex].wrong++;
+    state[currentIndex].weight = +(state[currentIndex].weight + 2).toFixed(1);
+    document.getElementById('answerHint').innerText =
+      `❌ 答错了，正确答案是 ${String.fromCharCode(65 + q.answer)}。这道题已被标记，之后出现概率会更高。`;
+    document.getElementById('answerHint').style.color = '#d33';
+  }
+
+  localStorage.setItem('quizState_v1', JSON.stringify(state));
+  renderStats();
+  document.getElementById('nextBtn').style.display = 'block';
+}
+
+function nextQuestion() {
+  renderQuestion();
+}
+
+function resetProgress() {
+  if (!confirm('确定要清空所有做题记录吗？')) return;
+  localStorage.removeItem('quizState_v1');
+  state = {};
+  initState();
+  renderQuestion();
+}
+
+initState();
+renderQuestion();
+</script>
+</body>
+</html>
